@@ -402,15 +402,33 @@ def main() -> None:
                 df = dfs[latest_pkt_type]
                 row = df.iloc[0]
                 topic = f"/{latest_pkt_type.name}"
-                dict_to_log = row.drop(labels=["type", "micros"]).to_dict()
-                foxglove.log(topic, dict_to_log, log_time=int(row["micros"] * 1000))
+                nsec = int(row["micros"] * 1000)
+                if latest_pkt_type == PacketType.AHRS:
+                    pose = foxglove.messages.Pose(
+                        orientation=foxglove.messages.Quaternion(x=row["qX"],
+                                                                 y=row["qY"],
+                                                                 z=row["qZ"],
+                                                                 w=row["qW"]),
+                        position=foxglove.messages.Vector3(x=row["posX_earth"],
+                                                           y=row["posY_earth"],
+                                                           z=row["posZ_earth"]))
+                    sec = int(row["micros"] / 1_000_000)
+                    timestamp: foxglove.messages.Timestamp = foxglove.messages.Timestamp(sec=sec, nsec=nsec % 1_000_000_000)
+                    poses_in_frame = foxglove.messages.PosesInFrame(timestamp=timestamp, poses=[pose], frame_id="earth")
+                    foxglove.log(topic, poses_in_frame, log_time=nsec)
+
+                    frame = foxglove.messages.FrameTransform(
+                        parent_frame_id="earth",
+                        child_frame_id="body",
+                        translation=foxglove.messages.Vector3(x=row["posX_earth"], y=row["posY_earth"], z=row["posZ_earth"]),
+                        rotation=foxglove.messages.Quaternion(x=row["qX"], y=row["qY"], z=row["qZ"], w=row["qW"]),
+                        timestamp=timestamp
+                    )
+                    foxglove.log("/tf", frame, log_time=nsec)
+                else:
+                    dict_to_log = row.drop(labels=["type", "micros"]).to_dict()
+                    foxglove.log(topic, dict_to_log, log_time=nsec)
                 dfs[latest_pkt_type] = df.iloc[1:]
-            # for pkt_type in PacketType:
-            #
-            # for pkt_type, df in dfs.items():
-            #     topic = f"/{pkt_type.name}"
-            #     dict_to_log = df.drop(columns=["type", "micros"]).to_dict(orient="records")
-            #     foxglove.log(topic, dict_to_log)
         print(f"Wrote MCAP: {args.output_mcap}")
 
 
